@@ -1057,7 +1057,7 @@ changing how a customer page looks. The app's `eversweet-design` skill
 ### The app-offer pop-up
 
 `AppOfferPopup` (`src/app/components/appOfferPopup.tsx`, mounted in the customer layout) sends
-visitors to the customer app for its sago offer. The rules are `~/lib/appOffer`; the offer is
+visitors to the customer app for its offer. The rules are `~/lib/appOffer`; the offer is
 `~/server/appOffer`.
 
 - **It advertises an app offer and must never suggest the website applies it.** Carts here are
@@ -1068,6 +1068,20 @@ visitors to the customer app for its sago offer. The rules are `~/lib/appOffer`;
   "sago" and still covers a bowl on the menu. The words (percentage, audience, limit, weekly)
   follow the row, so an edit in `/admin/offers` cannot leave it promising last month's terms.
   The bowls stay "selected", unnamed (the owner's choice, 2026-11-21).
+- **Two-bowl combos come first** (`pickPairs`), replacing the sago offer while they run (the
+  owner's choice for Christmas 2026: two mochi or two grass jelly bowls for the price of one,
+  two sago bowls for $12, every customer once). It reads every running combo of two slots on
+  one series, with no requirements, cheaper than the cheapest two bowls it keeps:
+  - **Free**, "buy one, get one free", only when priced at **no more than the cheapest bowl
+    either slot keeps**, so two bowls never cost more than one.
+  - **At its own price** otherwise ("and two sago bowls for $12"; "selected" when its slots
+    leave bowls out). The owner priced sago at $12 rather than $8.99, the cheapest bowl, so
+    two $11.99 bowls would not go for less than one - which makes it a saving but not the
+    price of one for the cheaper bowls.
+
+  They are said as one offer, in menu order, from the combos sharing the most common terms
+  (audience, limit, weekly), with the earliest end among them ("Until Thu 24 Dec."), read off
+  the rows, so moving the end date in `/admin/offers` moves the pop-up's.
 - **Cached five minutes under `app-offer`, which every offer write revalidates.** A row written
   by hand in `eversweet_dev` stays unseen until the five minutes pass or an offer is saved.
 - **Every customer page but checkout, an order and Delete account; once per browser session**
@@ -1151,7 +1165,9 @@ visitors to the customer app for its sago offer. The rules are `~/lib/appOffer`;
     every cart holding it on the next load. The dialog says so on every edit.
   - **The order lines.** A combo's order lines share a `comboId`, each line carrying its
     share of the price as its discount, so `paidInCents` and the dashboard need nothing new.
-  - **The app-offer pop-up** never picks a combo: it reads only offers naming a category.
+  - **The app-offer pop-up** advertises a combo of two slots on one series: free when priced at
+    no more than the cheapest bowl they keep, otherwise at its price (see **The app-offer
+    pop-up**).
 - **Never read an Auckland hour or day off a `Date`'s own getters, or out of an `Intl`
   format with no `timeZone`.** Vercel runs in UTC and a customer's browser can be anywhere.
   The pick-up picker, whose old helper called itself `getNowNZ` but returned `new Date()`,
