@@ -394,9 +394,9 @@ describe("what the pop-up says about a buy-one-get-one-free", () => {
   const pairs = {
     kind: "pairs" as const,
     series: [
-      { en: "mochi", zh: "麻薯" },
-      { en: "sago", zh: "西米露" },
-      { en: "grass jelly", zh: "烧仙草" },
+      { en: "mochi", zh: "麻薯", selected: false },
+      { en: "sago", zh: "西米露", selected: false },
+      { en: "grass jelly", zh: "烧仙草", selected: false },
     ],
     priced: [] as {
       en: string;
@@ -457,6 +457,20 @@ describe("what the pop-up says about a buy-one-get-one-free", () => {
     );
   });
 
+  // A pair whose slots leave bowls out must not read as any two of the series.
+  it("says selected for a series it leaves bowls out of", () => {
+    const series = [
+      { en: "mochi", zh: "麻薯", selected: false },
+      { en: "sago", zh: "西米露", selected: true },
+    ];
+    expect(mod.appOfferCopy({ ...pairs, series }, "en").terms).toBe(
+      "Two mochi or selected sago bowls of the same series for the price of one in the Eversweet app. Once per customer.",
+    );
+    expect(mod.appOfferCopy({ ...pairs, series }, "zh").terms).toBe(
+      "在 Eversweet 应用下单，麻薯或指定西米露同系列任选两份，只付一份的价钱。每位顾客限一次。",
+    );
+  });
+
   it("follows who it is for and how often", () => {
     expect(
       mod.appOfferCopy(
@@ -484,8 +498,8 @@ describe("what the pop-up says about a pair at its own price", () => {
   const christmas = {
     kind: "pairs" as const,
     series: [
-      { en: "mochi", zh: "麻薯" },
-      { en: "grass jelly", zh: "烧仙草" },
+      { en: "mochi", zh: "麻薯", selected: false },
+      { en: "grass jelly", zh: "烧仙草", selected: false },
     ],
     priced: [{ en: "sago", zh: "西米露", priceInCents: 1200, selected: false }],
     audience: "EVERYONE" as const,

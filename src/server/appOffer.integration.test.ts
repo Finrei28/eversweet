@@ -157,7 +157,7 @@ describeIfDb("getAppOffer", () => {
 
     await expect(getAppOffer()).resolves.toMatchObject({
       kind: "pairs",
-      series: [{ en: "sago", zh: "西米露" }],
+      series: [{ en: "sago", zh: "西米露", selected: false }],
       audience: "EVERYONE",
       endsAt: endsAt.toISOString(),
     });

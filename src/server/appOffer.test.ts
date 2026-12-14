@@ -283,9 +283,9 @@ describe("a buy-one-get-one-free combo", () => {
       kind: "pairs",
       id: "two-jelly+two-mochi+two-sago",
       series: [
-        { en: "mochi", zh: "麻薯" },
-        { en: "sago", zh: "西米露" },
-        { en: "grass jelly", zh: "烧仙草" },
+        { en: "mochi", zh: "麻薯", selected: false },
+        { en: "sago", zh: "西米露", selected: false },
+        { en: "grass jelly", zh: "烧仙草", selected: false },
       ],
       priced: [],
       audience: "EVERYONE",
@@ -311,8 +311,8 @@ describe("a buy-one-get-one-free combo", () => {
     expect(offer).toMatchObject({
       kind: "pairs",
       series: [
-        { en: "mochi", zh: "麻薯" },
-        { en: "grass jelly", zh: "烧仙草" },
+        { en: "mochi", zh: "麻薯", selected: false },
+        { en: "grass jelly", zh: "烧仙草", selected: false },
       ],
       priced: [
         { en: "sago", zh: "西米露", priceInCents: 1200, selected: false },
@@ -358,7 +358,7 @@ describe("a buy-one-get-one-free combo", () => {
       pair(JELLY, { endsAt: "2026-11-20T10:59:59.999Z" }),
     ]);
     expect(offer?.kind === "pairs" && offer.series).toEqual([
-      { en: "mochi", zh: "麻薯" },
+      { en: "mochi", zh: "麻薯", selected: false },
     ]);
   });
 
@@ -383,7 +383,10 @@ describe("a buy-one-get-one-free combo", () => {
           category: SAGO,
         })),
       }),
-    ).toMatchObject({ series: [{ en: "sago" }], priced: [] });
+    ).toMatchObject({
+      series: [{ en: "sago", selected: true }],
+      priced: [],
+    });
   });
 
   // Two bowls for as much as two cost is no deal at all.
