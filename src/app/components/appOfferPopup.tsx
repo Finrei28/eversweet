@@ -219,7 +219,7 @@ export function AppOfferPopup() {
         {/* A badge opens the store in a new tab; the offer has done its job, so it closes
             here, and the visitor comes back to the page they were on. */}
         <div className="mt-6" onClick={() => setOpen(false)}>
-          <StoreBadges size="md" />
+          <StoreBadges size="md" className="justify-center" />
         </div>
         <DialogClose asChild>
           <Button variant="ghost" size="pill-sm" className="mt-4 w-full">
