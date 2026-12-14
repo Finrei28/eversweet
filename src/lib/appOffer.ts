@@ -254,3 +254,44 @@ export const appOfferCopy = (
     close: "关闭",
   };
 };
+
+export type AppPerk = {
+  /** "seal" is the 甜 seal Sweet Points wears in the app; "offers" a percent badge. */
+  icon: "seal" | "offers";
+  title: string;
+  body: string;
+};
+
+/**
+ * The pop-up's second half: what else the app has that this website does not, so the
+ * sago offer reads as one of several reasons to get it rather than the only one.
+ *
+ * Worded as generally as the home page's band (`get-the-app.tsx`), for the same reason: the
+ * rates and offers are edited from /admin, and a number here would go stale. Sweet Points
+ * follow `pointsEarned` (`~/server/appPromotion`), so no line promises points while earning
+ * is switched off.
+ */
+export const appPerksCopy = (
+  promotion: { pointsEarned: boolean },
+  language: "en" | "zh",
+): { heading: string; perks: AppPerk[] } => {
+  const en = language === "en";
+  const points: AppPerk = {
+    icon: "seal",
+    title: en ? "Sweet Points" : "Sweet Points 积分",
+    body: en
+      ? "Earn points on your app orders and spend them on selected desserts."
+      : "应用订单可赚取积分，用来兑换指定甜品。",
+  };
+  const offers: AppPerk = {
+    icon: "offers",
+    title: en ? "More app-only offers" : "更多应用专属优惠",
+    body: en
+      ? "Member prices and deals you won't find on this website."
+      : "会员价和网站上没有的优惠。",
+  };
+  return {
+    heading: en ? "Also only in the app" : "应用独享",
+    perks: promotion.pointsEarned ? [points, offers] : [offers],
+  };
+};
