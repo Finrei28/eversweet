@@ -382,3 +382,56 @@ describe("what the pop-up says", () => {
     );
   });
 });
+
+describe("what else the pop-up says the app has", () => {
+  const earning = {
+    pointsEarned: true,
+    memberRateHigher: true,
+    leaderboardShown: true,
+  };
+
+  it("leads with Sweet Points, then the app's other offers", () => {
+    expect(mod.appPerksCopy(earning, "en")).toEqual({
+      heading: "Also only in the app",
+      perks: [
+        {
+          icon: "seal",
+          title: "Sweet Points",
+          body: "Earn points on your app orders and spend them on selected desserts.",
+        },
+        {
+          icon: "offers",
+          title: "More app-only offers",
+          body: "Member prices and deals you won't find on this website.",
+        },
+      ],
+    });
+    expect(mod.appPerksCopy(earning, "zh")).toEqual({
+      heading: "应用独享",
+      perks: [
+        {
+          icon: "seal",
+          title: "Sweet Points 积分",
+          body: "应用订单可赚取积分，用来兑换指定甜品。",
+        },
+        {
+          icon: "offers",
+          title: "更多应用专属优惠",
+          body: "会员价和网站上没有的优惠。",
+        },
+      ],
+    });
+  });
+
+  // Earning can be switched off on /admin/settings; the pop-up must not promise points then.
+  it("says nothing about points while none are earned", () => {
+    for (const language of ["en", "zh"] as const) {
+      const { perks } = mod.appPerksCopy(
+        { ...earning, pointsEarned: false },
+        language,
+      );
+      expect(perks.map((perk) => perk.icon)).toEqual(["offers"]);
+      expect(JSON.stringify(perks)).not.toMatch(/points|积分/i);
+    }
+  });
+});
