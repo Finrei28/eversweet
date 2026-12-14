@@ -1,5 +1,6 @@
 "use client";
 
+import { BadgePercent } from "lucide-react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -22,6 +23,7 @@ import {
   appOfferAfterRecheck,
   appOfferAllowedOn,
   appOfferCopy,
+  appPerksCopy,
   hasSeenAppOffer,
   msUntilAppOfferEnds,
   quietAfterTick,
@@ -31,7 +33,8 @@ import {
 import { api } from "~/trpc/react";
 
 /**
- * The pop-up that sends website visitors to the customer app for its sago offer, on every
+ * The pop-up that sends website visitors to the customer app for its offer (a
+ * buy-one-get-one-free, or the sago offer), on every
  * customer page but checkout, an order and Delete account (`~/lib/appOffer` has the rules).
  *
  * It is the app's offer, read live by `~/server/appOffer`, and nothing on this website
@@ -65,6 +68,12 @@ export function AppOfferPopup() {
 
   // Asked only by a visitor who has not seen it this session, on a page it may open on.
   const { data: offer, refetch } = api.store.getAppOffer.useQuery(undefined, {
+    enabled: unseen && allowed,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  // Whether Sweet Points may be promised; the home page has usually cached it already.
+  const { data: promotion } = api.store.getAppPromotion.useQuery(undefined, {
     enabled: unseen && allowed,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -125,6 +134,11 @@ export function AppOfferPopup() {
   if (!offer) return null;
 
   const copy = appOfferCopy(offer, language);
+  // Until the promotion is read, only the line that needs no setting.
+  const perks = appPerksCopy(
+    { pointsEarned: promotion?.pointsEarned ?? false },
+    language,
+  );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -158,13 +172,60 @@ export function AppOfferPopup() {
         <DialogDescription className="mt-2 text-base text-foreground">
           {copy.terms}
         </DialogDescription>
+        {copy.ends && (
+          <p className="mt-2 text-[15px] font-bold text-foreground">
+            {copy.ends}
+          </p>
+        )}
         <p className="mt-2 text-[15px] text-muted-foreground">
           {copy.notOnWebsite}
         </p>
+        <section
+          aria-labelledby="app-offer-perks"
+          className="mt-5 rounded-sheet bg-muted px-4 py-4"
+        >
+          <h3
+            id="app-offer-perks"
+            className="text-xs font-bold uppercase tracking-wide text-foreground"
+          >
+            {perks.heading}
+          </h3>
+          <ul className="mt-3 grid gap-3">
+            {perks.perks.map((perk) => (
+              <li key={perk.icon} className="flex items-start gap-3">
+                {perk.icon === "seal" ? (
+                  <span
+                    aria-hidden
+                    className="flex h-9 w-9 shrink-0 -rotate-[4deg] items-center justify-center rounded-[8px] bg-accent"
+                  >
+                    <span className="font-zh text-[19px] font-black leading-none text-accent-foreground">
+                      甜
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    aria-hidden
+                    className="flex h-9 w-9 shrink-0 items-center justify-center text-primary"
+                  >
+                    <BadgePercent className="h-6 w-6" strokeWidth={1.75} />
+                  </span>
+                )}
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[15px] font-bold leading-snug">
+                    {perk.title}
+                  </span>
+                  <span className="text-sm leading-[1.45] text-muted-foreground">
+                    {perk.body}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
         {/* A badge opens the store in a new tab; the offer has done its job, so it closes
             here, and the visitor comes back to the page they were on. */}
         <div className="mt-6" onClick={() => setOpen(false)}>
-          <StoreBadges size="md" />
+          <StoreBadges size="md" className="justify-center" />
         </div>
         <DialogClose asChild>
           <Button variant="ghost" size="pill-sm" className="mt-4 w-full">

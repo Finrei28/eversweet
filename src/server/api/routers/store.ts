@@ -28,9 +28,9 @@ export const storeRouter = createTRPCRouter({
   ),
 
   /**
-   * The customer app's sago offer while it is running, for the pop-up that sends visitors
-   * to the app; null otherwise, or on a failed read. Advertised only: nothing on this
-   * website prices against an offer.
+   * The customer app's offer for the pop-up that sends visitors to the app - a running
+   * buy-one-get-one-free combo, else the sago offer; null otherwise, or on a failed read.
+   * Advertised only: nothing on this website prices against an offer.
    */
   getAppOffer: publicProcedure.query(
     (): Promise<AppOffer | null> => getAppOffer(),
