@@ -253,7 +253,7 @@ const pickPairs = (
       .join("+"),
     series: series
       .filter(({ free }) => free)
-      .map(({ category }) => seriesName(category)),
+      .map(({ category, selected }) => ({ ...seriesName(category), selected })),
     priced: series
       .filter(({ free }) => !free)
       .map(({ category, combo, selected }) => ({

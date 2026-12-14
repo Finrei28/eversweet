@@ -31,14 +31,16 @@ type AppOfferTerms = {
 export type AppOfferSeries = { en: string; zh: string };
 
 /**
+ * A series a two-bowl combo covers. `selected` when its slots leave some of the series'
+ * bowls out, so the words say "selected sago bowls" rather than promise any two.
+ */
+export type AppOfferPair = AppOfferSeries & { selected: boolean };
+
+/**
  * Two bowls of a series at a price of their own ("two sago bowls for $12"): a saving on
  * every pair, but dearer than the cheapest bowl, so not "the price of one".
  */
-export type AppOfferPricedPair = AppOfferSeries & {
-  priceInCents: number;
-  /** The combo leaves some of the series' bowls out. */
-  selected: boolean;
-};
+export type AppOfferPricedPair = AppOfferPair & { priceInCents: number };
 
 /**
  * What the browser is told about the offer: enough to word it and picture it.
@@ -53,7 +55,7 @@ export type AppOffer =
   | (AppOfferTerms & { kind: "percent"; discountPercent: number })
   | (AppOfferTerms & {
       kind: "pairs";
-      series: AppOfferSeries[];
+      series: AppOfferPair[];
       priced: AppOfferPricedPair[];
     });
 
@@ -292,7 +294,10 @@ export const appOfferCopy = (
   const ends = endsLine(offer.endsAt, language);
 
   if (offer.kind === "pairs") {
-    const names = offer.series.map((series) => series[language]);
+    const names = offer.series.map(
+      (series) =>
+        `${series.selected ? (language === "en" ? "selected " : "指定") : ""}${series[language]}`,
+    );
     const free = names.length > 0;
     const first = offer.priced[0];
     if (language === "en") {
