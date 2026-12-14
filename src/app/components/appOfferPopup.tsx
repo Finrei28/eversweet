@@ -33,7 +33,8 @@ import {
 import { api } from "~/trpc/react";
 
 /**
- * The pop-up that sends website visitors to the customer app for its sago offer, on every
+ * The pop-up that sends website visitors to the customer app for its offer (a
+ * buy-one-get-one-free, or the sago offer), on every
  * customer page but checkout, an order and Delete account (`~/lib/appOffer` has the rules).
  *
  * It is the app's offer, read live by `~/server/appOffer`, and nothing on this website
@@ -171,6 +172,11 @@ export function AppOfferPopup() {
         <DialogDescription className="mt-2 text-base text-foreground">
           {copy.terms}
         </DialogDescription>
+        {copy.ends && (
+          <p className="mt-2 text-[15px] font-bold text-foreground">
+            {copy.ends}
+          </p>
+        )}
         <p className="mt-2 text-[15px] text-muted-foreground">
           {copy.notOnWebsite}
         </p>

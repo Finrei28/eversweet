@@ -9,15 +9,16 @@
  * app offer and none suggests the website will apply it.
  */
 
+import { dayLabel } from "./pickUpLabels";
+import { nzDayKey } from "./pickUpTimes";
+
 export type AppOfferAudience = "EVERYONE" | "MEMBERS" | "NEW_USERS";
 
-/** What the browser is told about the offer: enough to word it and picture it. */
-export type AppOffer = {
+/** What both kinds of offer tell the browser: who, how often, until when, and a picture. */
+type AppOfferTerms = {
   id: string;
-  /** Whole percent off, from `Offer.discountAmount`. */
-  discountPercent: number;
   audience: AppOfferAudience;
-  /** How many discounted bowls a customer may have (`Offer.limit`). */
+  /** How many times a customer may have it (`Offer.limit`). */
   limit: number;
   /** `limit` is an allowance per week rather than per run. */
   renewsWeekly: boolean;
@@ -25,6 +26,36 @@ export type AppOffer = {
   endsAt: string | null;
   imageUrl: string | null;
 };
+
+/** A series' name for the pop-up's words: "grass jelly" and 烧仙草. */
+export type AppOfferSeries = { en: string; zh: string };
+
+/**
+ * Two bowls of a series at a price of their own ("two sago bowls for $12"): a saving on
+ * every pair, but dearer than the cheapest bowl, so not "the price of one".
+ */
+export type AppOfferPricedPair = AppOfferSeries & {
+  priceInCents: number;
+  /** The combo leaves some of the series' bowls out. */
+  selected: boolean;
+};
+
+/**
+ * What the browser is told about the offer: enough to word it and picture it.
+ *
+ * - **percent**: so much off selected sago bowls (`Offer.discountAmount`).
+ * - **pairs**: the running combos of two bowls from one series, said as one offer.
+ *   `series` are free ones - priced at no more than the cheapest bowl they let a customer
+ *   pick, so "two mochi or grass jelly bowls for the price of one" - and `priced` the rest,
+ *   each at its own price ("two sago bowls for $12").
+ */
+export type AppOffer =
+  | (AppOfferTerms & { kind: "percent"; discountPercent: number })
+  | (AppOfferTerms & {
+      kind: "pairs";
+      series: AppOfferSeries[];
+      priced: AppOfferPricedPair[];
+    });
 
 /**
  * Pages the pop-up never opens on, nor anything under them. A payment must never be
@@ -180,34 +211,164 @@ export type AppOfferCopy = {
   eyebrow: string;
   title: string;
   terms: string;
+  /** "Until Thu 24 Dec.", from the offer's end; null when it has none. */
+  ends: string | null;
   notOnWebsite: string;
   dismiss: string;
   close: string;
 };
 
+/** "mochi, sago or grass jelly" / "麻薯、西米露或烧仙草". */
+const either = (names: string[], language: "en" | "zh"): string => {
+  const last = names[names.length - 1] ?? "";
+  if (names.length < 2) return last;
+  const rest = names.slice(0, -1).join(language === "en" ? ", " : "、");
+  return language === "en" ? `${rest} or ${last}` : `${rest}或${last}`;
+};
+
+/** The last day the offer runs, on the Auckland calendar, wherever the browser is. */
+const endsLine = (
+  endsAt: string | null,
+  language: "en" | "zh",
+): string | null => {
+  if (endsAt === null) return null;
+  const day = dayLabel(nzDayKey(new Date(endsAt)), language);
+  return language === "en" ? `Until ${day}.` : `优惠截至 ${day}。`;
+};
+
 /**
  * The pop-up's words, from the live offer, so an edit in /admin/offers cannot leave it
- * promising last month's terms. The production offer (new users, one bowl, 50%) reads as
- * the owner approved on 2026-11-21:
+ * promising last month's terms - its end date included, which may move. The production
+ * offer (new users, one bowl, 50%) reads as the owner approved on 2026-11-21:
  *
  *   App-only offer / 50% off selected sago bowls / New to the app? One bowl at half price
  *   on your first order in the Eversweet app. / Not available on this website.
  *
- * The bowls it covers are "selected" and not named; the app lists them.
+ * The bowls it covers are "selected" and not named; the app lists them. A buy-one-get-one
+ * names its series instead, since that is what a customer chooses between.
  *
  * In Chinese a discount counts what is paid: 30% off is 7折, 50% off is 半价.
  */
 export const appOfferCopy = (
-  offer: Pick<
-    AppOffer,
-    "discountPercent" | "audience" | "limit" | "renewsWeekly"
-  >,
+  offer:
+    | Pick<
+        Extract<AppOffer, { kind: "percent" }>,
+        | "kind"
+        | "discountPercent"
+        | "audience"
+        | "limit"
+        | "renewsWeekly"
+        | "endsAt"
+      >
+    | Pick<
+        Extract<AppOffer, { kind: "pairs" }>,
+        | "kind"
+        | "series"
+        | "priced"
+        | "audience"
+        | "limit"
+        | "renewsWeekly"
+        | "endsAt"
+      >,
   language: "en" | "zh",
 ): AppOfferCopy => {
-  const { discountPercent: percent, audience, limit } = offer;
+  const { audience, limit } = offer;
   // A new customer's offer ends with their first order, so it has no weeks.
   const weekly = offer.renewsWeekly && audience !== "NEW_USERS";
+  const common =
+    language === "en"
+      ? {
+          eyebrow: "App-only offer",
+          notOnWebsite: "Not available on this website.",
+          dismiss: "Not now",
+          close: "Close",
+        }
+      : {
+          eyebrow: "应用专属优惠",
+          notOnWebsite: "本网站不适用此优惠。",
+          dismiss: "暂不需要",
+          close: "关闭",
+        };
+  const ends = endsLine(offer.endsAt, language);
 
+  if (offer.kind === "pairs") {
+    const names = offer.series.map((series) => series[language]);
+    const free = names.length > 0;
+    const first = offer.priced[0];
+    if (language === "en") {
+      const sameSeries = names.length > 1 ? " of the same series" : "";
+      const freeDeal = `two ${either(names, "en")} bowls${sameSeries} for the price of one`;
+      const pricedDeal = offer.priced
+        .map(
+          (pair) =>
+            `two ${pair.selected ? "selected " : ""}${pair.en} bowls for ${money(pair.priceInCents)}`,
+        )
+        .join(" and ");
+      // "... in the Eversweet app, and two sago bowls for $12."
+      const deal = free
+        ? `${freeDeal}${firstOrder(audience)} in the Eversweet app${pricedDeal ? `, and ${pricedDeal}` : ""}.`
+        : `${pricedDeal}${firstOrder(audience)} in the Eversweet app.`;
+      // A first order happens once, so it needs no count.
+      const often =
+        audience === "NEW_USERS"
+          ? ""
+          : weekly
+            ? limit === 1
+              ? " Once a week."
+              : ` Up to ${limit} times a week.`
+            : limit === 1
+              ? " Once per customer."
+              : ` Up to ${limit} times per customer.`;
+      return {
+        ...common,
+        title:
+          free || !first
+            ? "Buy one, get one free"
+            : offer.priced.length === 1
+              ? `Two ${first.en} bowls for ${money(first.priceInCents)}`
+              : "Two-bowl app deals",
+        terms:
+          audience === "NEW_USERS"
+            ? `New to the app? ${sentence(deal)}`
+            : audience === "MEMBERS"
+              ? `For members: ${deal}${often}`
+              : `${sentence(deal)}${often}`,
+        ends,
+      };
+    }
+    const freeDeal = free
+      ? `${either(names, "zh")}${names.length > 1 ? "同系列" : ""}任选两份，只付一份的价钱`
+      : "";
+    const pricedDeal = offer.priced
+      .map(
+        (pair) =>
+          `${pair.selected ? "指定" : ""}${pair.zh}任选两份只需 ${money(pair.priceInCents)}`,
+      )
+      .join("；");
+    const deal = `${[freeDeal, pricedDeal].filter(Boolean).join("；")}。`;
+    const often =
+      audience === "NEW_USERS"
+        ? ""
+        : `${weekly ? "每周" : "每位顾客"}${limit === 1 ? "限一次" : `最多 ${limit} 次`}。`;
+    return {
+      ...common,
+      title:
+        free || !first
+          ? "买一送一"
+          : offer.priced.length === 1
+            ? `${first.zh}两份 ${money(first.priceInCents)}`
+            : "两份优惠",
+      terms:
+        audience === "NEW_USERS"
+          ? `Eversweet 应用新用户首单，${deal}`
+          : audience === "MEMBERS"
+            ? `Eversweet 应用会员专享，${deal}${often}`
+            : `在 Eversweet 应用下单，${deal}${often}`,
+      ends,
+    };
+  }
+
+  const percent = offer.discountPercent;
   if (language === "en") {
     const bowls = limit === 1 ? "one bowl" : `up to ${limit} bowls`;
     const deal =
@@ -215,10 +376,8 @@ export const appOfferCopy = (
         ? "free"
         : `at ${percent === 50 ? "half price" : `${percent}% off`}`;
     const each = weekly ? " each week" : "";
-    const sentence = (text: string) =>
-      text.charAt(0).toUpperCase() + text.slice(1);
     return {
-      eyebrow: "App-only offer",
+      ...common,
       title: `${percent}% off selected sago bowls`,
       terms:
         audience === "NEW_USERS"
@@ -226,9 +385,7 @@ export const appOfferCopy = (
           : audience === "MEMBERS"
             ? `For members: ${bowls} ${deal}${each} in the Eversweet app.`
             : `${sentence(bowls)} ${deal}${each} in the Eversweet app.`,
-      notOnWebsite: "Not available on this website.",
-      dismiss: "Not now",
-      close: "Close",
+      ends,
     };
   }
 
@@ -241,7 +398,7 @@ export const appOfferCopy = (
   const bowls = limit === 1 ? "一份" : `最多 ${limit} 份`;
   const each = weekly ? "每周" : "";
   return {
-    eyebrow: "应用专属优惠",
+    ...common,
     title: `指定西米露${deal}`,
     terms:
       audience === "NEW_USERS"
@@ -249,11 +406,19 @@ export const appOfferCopy = (
         : audience === "MEMBERS"
           ? `Eversweet 应用会员专享，${each}${bowls}${deal}。`
           : `在 Eversweet 应用下单，${each}${bowls}${deal}。`,
-    notOnWebsite: "本网站不适用此优惠。",
-    dismiss: "暂不需要",
-    close: "关闭",
+    ends,
   };
 };
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "$12", or "$12.50" when there are cents. */
+const money = (cents: number) =>
+  `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
+
+/** A new customer's deal is on their first order. */
+const firstOrder = (audience: AppOfferAudience) =>
+  audience === "NEW_USERS" ? " on your first order" : "";
 
 export type AppPerk = {
   /** "seal" is the 甜 seal Sweet Points wears in the app; "offers" a percent badge. */
