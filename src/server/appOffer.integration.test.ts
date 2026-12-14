@@ -58,6 +58,7 @@ describeIfDb("getAppOffer", () => {
     });
 
     await expect(getAppOffer()).resolves.toEqual({
+      kind: "percent",
       id: offer.id,
       discountPercent: 50,
       audience: "NEW_USERS",
@@ -108,12 +109,10 @@ describeIfDb("getAppOffer", () => {
   });
 
   /**
-   * The pop-up advertises a percentage off sago bowls. A combo is neither: it has its own
-   * price for a set and names no category of its own, so the query never picks one up - even
-   * a combo made only of sago bowls. A regression guard: it passed before combos could be
-   * authored, and pins that a combo cannot become the pop-up's offer by accident.
+   * Two $11.99 sago bowls for $16 is a saving, but not "the price of one", so the pop-up
+   * says it at its own price rather than overstate it.
    */
-  it("passes over a combo, even one of sago bowls", async () => {
+  it("says a pair dearer than one bowl at its own price", async () => {
     const { category } = await seedSago();
     await db.offer.create({
       data: {
@@ -129,6 +128,38 @@ describeIfDb("getAppOffer", () => {
       },
     });
 
-    await expect(getAppOffer()).resolves.toBeNull();
+    await expect(getAppOffer()).resolves.toMatchObject({
+      kind: "pairs",
+      series: [],
+      priced: [
+        { en: "sago", zh: "西米露", priceInCents: 1600, selected: false },
+      ],
+    });
+  });
+
+  it("reads a buy-one-get-one-free combo, with its series and end", async () => {
+    const { category } = await seedSago();
+    const endsAt = new Date("2099-12-24T10:59:59.999Z");
+    await db.offer.create({
+      data: {
+        name: "Two sago bowls for the price of one",
+        audience: "EVERYONE",
+        comboPriceInCents: 1199,
+        endsAt,
+        comboSlots: {
+          create: [
+            { position: 0, categoryId: category.id },
+            { position: 1, categoryId: category.id },
+          ],
+        },
+      },
+    });
+
+    await expect(getAppOffer()).resolves.toMatchObject({
+      kind: "pairs",
+      series: [{ en: "sago", zh: "西米露" }],
+      audience: "EVERYONE",
+      endsAt: endsAt.toISOString(),
+    });
   });
 });

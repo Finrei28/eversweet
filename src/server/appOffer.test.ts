@@ -6,7 +6,12 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 vi.mock("~/server/db", () => ({ db: { offer: { findMany } } }));
 
-import { type AppOfferCandidate, getAppOffer, pickAppOffer } from "./appOffer";
+import {
+  type AppComboCandidate,
+  type AppOfferCandidate,
+  getAppOffer,
+  pickAppOffer,
+} from "./appOffer";
 
 const NOW = new Date("2026-11-21T03:00:00.000Z");
 
@@ -53,6 +58,7 @@ const candidate = (
 describe("the offer the pop-up advertises", () => {
   it("is the running sago offer, as the app will price it", () => {
     expect(pickAppOffer([candidate()], NOW)).toEqual({
+      kind: "percent",
       id: "sago-offer",
       discountPercent: 50,
       audience: "NEW_USERS",
@@ -224,6 +230,232 @@ describe("the offer the pop-up advertises", () => {
   });
 });
 
+const MOCHI_BOWLS = [
+  { ...bowl("Black Sesame Bowl"), priceInCents: 999 },
+  { ...bowl("Taro Bowl"), priceInCents: 999 },
+];
+const GRASS_JELLY = [{ ...bowl("Grass Jelly #1"), priceInCents: 1399 }];
+const PRICED_SAGO = SAGO_BOWLS.map((b) => ({
+  ...b,
+  priceInCents: b.name.startsWith("Durian") ? 1899 : 1199,
+}));
+
+const series = (
+  id: string,
+  name: string,
+  chineseName: string,
+  sortOrder: number,
+  desserts: typeof PRICED_SAGO,
+) => ({ id, name, chineseName, sortOrder, desserts });
+const MOCHI = series("mochi", "Mochi Series", "麻薯系列", 1, MOCHI_BOWLS);
+const SAGO = series("sago", "Sago Series", "西米露系列", 2, PRICED_SAGO);
+const JELLY = series("jelly", "Grass Jelly", "烧仙草系列", 3, GRASS_JELLY);
+
+/** Two bowls of one series for the price of the cheapest, as the Christmas combos are. */
+const pair = (
+  category: ReturnType<typeof series>,
+  fields: Partial<AppComboCandidate> = {},
+): AppComboCandidate => ({
+  id: `two-${category.id}`,
+  image: null,
+  isActive: true,
+  startsAt: null,
+  endsAt: "2026-12-24T10:59:59.999Z",
+  archivedAt: null,
+  audience: "EVERYONE",
+  comboPriceInCents: Math.min(...category.desserts.map((d) => d.priceInCents)),
+  limit: 1,
+  renewsWeekly: false,
+  requirementCount: 0,
+  slots: [0, 1].map(() => ({
+    dessertId: null,
+    excludedDessertIds: [],
+    category,
+  })),
+  ...fields,
+});
+
+const CHRISTMAS = [pair(SAGO), pair(JELLY), pair(MOCHI)];
+
+describe("a buy-one-get-one-free combo", () => {
+  it("is advertised as one offer naming every series, in menu order", () => {
+    expect(pickAppOffer([], NOW, CHRISTMAS)).toEqual({
+      kind: "pairs",
+      id: "two-jelly+two-mochi+two-sago",
+      series: [
+        { en: "mochi", zh: "麻薯" },
+        { en: "sago", zh: "西米露" },
+        { en: "grass jelly", zh: "烧仙草" },
+      ],
+      priced: [],
+      audience: "EVERYONE",
+      limit: 1,
+      renewsWeekly: false,
+      endsAt: "2026-12-24T10:59:59.999Z",
+      imageUrl: PRICED_SAGO[2]!.imagePath,
+    });
+  });
+
+  /**
+   * The owner's sago pair (2026-12-14): $12 for any two, since pricing it at the cheapest
+   * bowl ($8.99) would give two $11.99 bowls away for less than one. That is a saving on
+   * every pair but not "the price of one" for the cheaper bowls, so it is its own deal.
+   */
+  it("advertises a pair dearer than one bowl as its own price", () => {
+    const sagoForTwelve = pair(SAGO, { comboPriceInCents: 1200 });
+    const offer = pickAppOffer([], NOW, [
+      pair(MOCHI),
+      sagoForTwelve,
+      pair(JELLY),
+    ]);
+    expect(offer).toMatchObject({
+      kind: "pairs",
+      series: [
+        { en: "mochi", zh: "麻薯" },
+        { en: "grass jelly", zh: "烧仙草" },
+      ],
+      priced: [
+        { en: "sago", zh: "西米露", priceInCents: 1200, selected: false },
+      ],
+    });
+    expect(offer?.id).toBe("two-jelly+two-mochi+two-sago");
+    // Pictured by a free series, not the sago its headline does not cover.
+    expect(offer?.imageUrl).toBe(MOCHI_BOWLS[0]!.imagePath);
+  });
+
+  it("says a priced pair leaves bowls out", () => {
+    const withoutDurian = pair(SAGO, {
+      comboPriceInCents: 1200,
+      slots: [0, 1].map(() => ({
+        dessertId: null,
+        excludedDessertIds: ["durian-sago-with-milk-pudding"],
+        category: SAGO,
+      })),
+    });
+    const offer = pickAppOffer([], NOW, [withoutDurian]);
+    expect(offer?.kind === "pairs" && offer.priced).toEqual([
+      { en: "sago", zh: "西米露", priceInCents: 1200, selected: true },
+    ]);
+  });
+
+  it("replaces the sago offer while it runs", () => {
+    expect(pickAppOffer([candidate()], NOW, CHRISTMAS)?.kind).toBe("pairs");
+    expect(pickAppOffer([candidate()], NOW, [])?.kind).toBe("percent");
+  });
+
+  it("ends when the first of them ends", () => {
+    const offer = pickAppOffer([], NOW, [
+      pair(MOCHI, { endsAt: "2026-12-31T10:59:59.999Z" }),
+      pair(SAGO),
+    ]);
+    expect(offer?.endsAt).toBe("2026-12-24T10:59:59.999Z");
+  });
+
+  it("leaves out a combo that is not running", () => {
+    const offer = pickAppOffer([], NOW, [
+      pair(MOCHI),
+      pair(SAGO, { isActive: false }),
+      pair(JELLY, { endsAt: "2026-11-20T10:59:59.999Z" }),
+    ]);
+    expect(offer?.kind === "pairs" && offer.series).toEqual([
+      { en: "mochi", zh: "麻薯" },
+    ]);
+  });
+
+  // "Buy one, get one free" is only true if two bowls never cost more than one.
+  // "For the price of one" only where two bowls never cost more than one.
+  it("is free only where the pair costs no more than the cheapest bowl it lets you pick", () => {
+    const sago = (fields: Partial<AppComboCandidate>) =>
+      pickAppOffer([], NOW, [pair(SAGO, fields)]);
+    expect(sago({ comboPriceInCents: 1300 })).toMatchObject({
+      series: [],
+      priced: [{ en: "sago", priceInCents: 1300 }],
+    });
+    // Leaving the cheaper bowls out makes the price true again.
+    expect(
+      sago({
+        comboPriceInCents: 1899,
+        slots: [0, 1].map(() => ({
+          dessertId: null,
+          excludedDessertIds: PRICED_SAGO.filter(
+            (b) => !b.name.startsWith("Durian"),
+          ).map((b) => b.id),
+          category: SAGO,
+        })),
+      }),
+    ).toMatchObject({ series: [{ en: "sago" }], priced: [] });
+  });
+
+  // Two bowls for as much as two cost is no deal at all.
+  it("is nothing when the pair saves nothing on the cheapest two", () => {
+    expect(
+      pickAppOffer([], NOW, [pair(MOCHI, { comboPriceInCents: 1998 })]),
+    ).toBeNull();
+  });
+
+  it("is only two bowls of one series", () => {
+    const mixed = pair(MOCHI, {
+      slots: [MOCHI, SAGO].map((category) => ({
+        dessertId: null,
+        excludedDessertIds: [],
+        category,
+      })),
+    });
+    const three = pair(MOCHI, {
+      slots: [...pair(MOCHI).slots, pair(MOCHI).slots[0]!],
+    });
+    const oneDessert = pair(MOCHI, {
+      slots: [
+        { dessertId: "taro-bowl", excludedDessertIds: [], category: null },
+        { dessertId: "taro-bowl", excludedDessertIds: [], category: null },
+      ],
+    });
+    expect(pickAppOffer([], NOW, [mixed, three, oneDessert])).toBeNull();
+  });
+
+  it("is never one with requirements to unlock it", () => {
+    expect(
+      pickAppOffer([], NOW, [pair(MOCHI, { requirementCount: 1 })]),
+    ).toBeNull();
+  });
+
+  it("is nothing when every bowl is off the menu", () => {
+    const soldOut = {
+      ...MOCHI,
+      desserts: MOCHI_BOWLS.map((b) => ({
+        ...b,
+        isAvailableForPurchase: false,
+      })),
+    };
+    expect(pickAppOffer([], NOW, [pair(soldOut)])).toBeNull();
+  });
+
+  // Worded once, so the combos it names must share who they are for and how often.
+  it("names only the combos with the same terms as the most of them", () => {
+    const offer = pickAppOffer([], NOW, [
+      pair(MOCHI),
+      pair(SAGO),
+      pair(JELLY, { audience: "MEMBERS" }),
+    ]);
+    expect(offer?.audience).toBe("EVERYONE");
+    expect(offer?.kind === "pairs" && offer.series.map((s) => s.en)).toEqual([
+      "mochi",
+      "sago",
+    ]);
+  });
+
+  it("is pictured by a combo's own image when it has one", () => {
+    const image =
+      "https://res.cloudinary.com/dlqjgl6ju/image/upload/products/bogo.jpg";
+    expect(
+      pickAppOffer([], NOW, [pair(MOCHI), pair(JELLY, { image })])?.imageUrl,
+    ).toBe(image);
+    expect(pickAppOffer([], NOW, [pair(JELLY)])?.imageUrl).toBe(
+      GRASS_JELLY[0]!.imagePath,
+    );
+  });
+});
+
 describe("getAppOffer", () => {
   const row = (fields: Record<string, unknown> = {}) => ({
     id: "sago-offer",
@@ -243,13 +475,20 @@ describe("getAppOffer", () => {
     ...fields,
   });
 
+  /** The combos' read answers with these; the single offers' read with `findMany`'s. */
+  let combos: unknown[] = [];
+  const answer = (singles: unknown[]) =>
+    findMany.mockImplementation((query: { where: Record<string, unknown> }) =>
+      Promise.resolve("comboPriceInCents" in query.where ? combos : singles),
+    );
   beforeEach(() => {
     findMany.mockReset();
+    combos = [];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
   it("reads the live offer", async () => {
-    findMany.mockResolvedValue([row()]);
+    answer([row()]);
 
     await expect(getAppOffer(NOW)).resolves.toMatchObject({
       id: "sago-offer",
@@ -259,17 +498,13 @@ describe("getAppOffer", () => {
 
   // The dates leave the data cache as strings; an end date must still end the offer.
   it("ends the offer on its end date, through the cache", async () => {
-    findMany.mockResolvedValue([
-      row({ endsAt: new Date("2026-11-20T10:59:59.999Z") }),
-    ]);
+    answer([row({ endsAt: new Date("2026-11-20T10:59:59.999Z") })]);
 
     await expect(getAppOffer(NOW)).resolves.toBeNull();
   });
 
   it("decides against the time of the request, not of the cached read", async () => {
-    findMany.mockResolvedValue([
-      row({ endsAt: new Date("2026-11-21T10:59:59.999Z") }),
-    ]);
+    answer([row({ endsAt: new Date("2026-11-21T10:59:59.999Z") })]);
 
     await expect(getAppOffer(NOW)).resolves.not.toBeNull();
     await expect(
@@ -280,12 +515,47 @@ describe("getAppOffer", () => {
   // This is the website's first read of Offer: name every column, so a column the order
   // server's schema adds later cannot break the read here.
   it("names the columns it reads", async () => {
-    findMany.mockResolvedValue([]);
+    answer([]);
     await getAppOffer(NOW);
 
-    const query = findMany.mock.calls[0]![0] as Record<string, unknown>;
-    expect(query.select).toBeDefined();
-    expect(query).not.toHaveProperty("include");
+    expect(findMany).toHaveBeenCalledTimes(2);
+    for (const [query] of findMany.mock.calls as [Record<string, unknown>][]) {
+      expect(query.select).toBeDefined();
+      expect(query).not.toHaveProperty("include");
+    }
+  });
+
+  it("reads the running combos, through the cache", async () => {
+    combos = [
+      {
+        id: "two-mochi",
+        image: null,
+        isActive: true,
+        startsAt: null,
+        endsAt: new Date("2026-12-24T10:59:59.999Z"),
+        archivedAt: null,
+        audience: "EVERYONE",
+        comboPriceInCents: 999,
+        limit: 1,
+        renewsWeekly: false,
+        _count: { requirements: 0 },
+        comboSlots: [0, 1].map(() => ({
+          dessertId: null,
+          excludedDessertIds: [],
+          category: MOCHI,
+        })),
+      },
+    ];
+    answer([row()]);
+
+    await expect(getAppOffer(NOW)).resolves.toMatchObject({
+      kind: "pairs",
+      id: "two-mochi",
+      endsAt: "2026-12-24T10:59:59.999Z",
+    });
+    await expect(
+      getAppOffer(new Date("2026-12-24T11:00:00.000Z")),
+    ).resolves.toMatchObject({ kind: "percent" });
   });
 
   it("shows nothing when the read fails", async () => {

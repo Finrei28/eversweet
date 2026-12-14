@@ -170,6 +170,7 @@ describe("waiting for a quiet moment", () => {
  */
 describe("never showing an offer that has ended", () => {
   const offer = {
+    kind: "percent" as const,
     id: "sago-offer",
     discountPercent: 50,
     audience: "NEW_USERS" as const,
@@ -266,10 +267,12 @@ describe("never showing an offer that has ended", () => {
 describe("what the pop-up says", () => {
   // The offer as it stands in production (2026-11-21): new users, one bowl, 50%.
   const sago = {
+    kind: "percent" as const,
     discountPercent: 50,
     audience: "NEW_USERS" as const,
     limit: 1,
     renewsWeekly: false,
+    endsAt: null,
   };
 
   it("says the approved English", () => {
@@ -278,6 +281,7 @@ describe("what the pop-up says", () => {
       title: "50% off selected sago bowls",
       terms:
         "New to the app? One bowl at half price on your first order in the Eversweet app.",
+      ends: null,
       notOnWebsite: "Not available on this website.",
       dismiss: "Not now",
       close: "Close",
@@ -289,6 +293,7 @@ describe("what the pop-up says", () => {
       eyebrow: "应用专属优惠",
       title: "指定西米露半价",
       terms: "Eversweet 应用新用户首单，一份半价。",
+      ends: null,
       notOnWebsite: "本网站不适用此优惠。",
       dismiss: "暂不需要",
       close: "关闭",
@@ -380,6 +385,155 @@ describe("what the pop-up says", () => {
     expect(mod.appOfferCopy({ ...sago, renewsWeekly: true }, "en").terms).toBe(
       "New to the app? One bowl at half price on your first order in the Eversweet app.",
     );
+  });
+});
+
+describe("what the pop-up says about a buy-one-get-one-free", () => {
+  // The Christmas combos (2026-12): two bowls of one series for the price of one, every app
+  // customer once, ending on Thursday 24 December.
+  const pairs = {
+    kind: "pairs" as const,
+    series: [
+      { en: "mochi", zh: "麻薯" },
+      { en: "sago", zh: "西米露" },
+      { en: "grass jelly", zh: "烧仙草" },
+    ],
+    priced: [] as {
+      en: string;
+      zh: string;
+      priceInCents: number;
+      selected: boolean;
+    }[],
+    audience: "EVERYONE" as const,
+    limit: 1,
+    renewsWeekly: false,
+    endsAt: "2026-12-24T10:59:59.999Z",
+  };
+
+  it("says it in English", () => {
+    expect(mod.appOfferCopy(pairs, "en")).toEqual({
+      eyebrow: "App-only offer",
+      title: "Buy one, get one free",
+      terms:
+        "Two mochi, sago or grass jelly bowls of the same series for the price of one in the Eversweet app. Once per customer.",
+      ends: "Until Thu 24 Dec.",
+      notOnWebsite: "Not available on this website.",
+      dismiss: "Not now",
+      close: "Close",
+    });
+  });
+
+  it("says it in Chinese", () => {
+    expect(mod.appOfferCopy(pairs, "zh")).toEqual({
+      eyebrow: "应用专属优惠",
+      title: "买一送一",
+      terms:
+        "在 Eversweet 应用下单，麻薯、西米露或烧仙草同系列任选两份，只付一份的价钱。每位顾客限一次。",
+      ends: "优惠截至 12月24日（周四）。",
+      notOnWebsite: "本网站不适用此优惠。",
+      dismiss: "暂不需要",
+      close: "关闭",
+    });
+  });
+
+  // The end date may move: it is read off the offers, on the Auckland calendar.
+  it("follows the end date, and says none when there is none", () => {
+    const moved = { ...pairs, endsAt: "2026-12-31T10:59:59.999Z" };
+    expect(mod.appOfferCopy(moved, "en").ends).toBe("Until Thu 31 Dec.");
+    expect(mod.appOfferCopy({ ...pairs, endsAt: null }, "en").ends).toBeNull();
+  });
+
+  it("names only the series it has", () => {
+    expect(
+      mod.appOfferCopy({ ...pairs, series: [pairs.series[0]!] }, "en").terms,
+    ).toBe(
+      "Two mochi bowls for the price of one in the Eversweet app. Once per customer.",
+    );
+    expect(
+      mod.appOfferCopy({ ...pairs, series: pairs.series.slice(0, 2) }, "zh")
+        .terms,
+    ).toBe(
+      "在 Eversweet 应用下单，麻薯或西米露同系列任选两份，只付一份的价钱。每位顾客限一次。",
+    );
+  });
+
+  it("follows who it is for and how often", () => {
+    expect(
+      mod.appOfferCopy(
+        { ...pairs, audience: "MEMBERS", renewsWeekly: true },
+        "en",
+      ).terms,
+    ).toBe(
+      "For members: two mochi, sago or grass jelly bowls of the same series for the price of one in the Eversweet app. Once a week.",
+    );
+    expect(
+      mod.appOfferCopy({ ...pairs, audience: "NEW_USERS", limit: 2 }, "en")
+        .terms,
+    ).toBe(
+      "New to the app? Two mochi, sago or grass jelly bowls of the same series for the price of one on your first order in the Eversweet app.",
+    );
+    expect(mod.appOfferCopy({ ...pairs, limit: 3 }, "zh").terms).toBe(
+      "在 Eversweet 应用下单，麻薯、西米露或烧仙草同系列任选两份，只付一份的价钱。每位顾客最多 3 次。",
+    );
+  });
+});
+
+describe("what the pop-up says about a pair at its own price", () => {
+  // The Christmas offer as the owner set it (2026-12-14): mochi and grass jelly two for
+  // one, sago any two for $12.
+  const christmas = {
+    kind: "pairs" as const,
+    series: [
+      { en: "mochi", zh: "麻薯" },
+      { en: "grass jelly", zh: "烧仙草" },
+    ],
+    priced: [{ en: "sago", zh: "西米露", priceInCents: 1200, selected: false }],
+    audience: "EVERYONE" as const,
+    limit: 1,
+    renewsWeekly: false,
+    endsAt: "2026-12-24T10:59:59.999Z",
+  };
+
+  it("adds it after the free bowl, in English", () => {
+    const copy = mod.appOfferCopy(christmas, "en");
+    expect(copy.title).toBe("Buy one, get one free");
+    expect(copy.terms).toBe(
+      "Two mochi or grass jelly bowls of the same series for the price of one in the Eversweet app, and two sago bowls for $12. Once per customer.",
+    );
+  });
+
+  it("adds it after the free bowl, in Chinese", () => {
+    const copy = mod.appOfferCopy(christmas, "zh");
+    expect(copy.title).toBe("买一送一");
+    expect(copy.terms).toBe(
+      "在 Eversweet 应用下单，麻薯或烧仙草同系列任选两份，只付一份的价钱；西米露任选两份只需 $12。每位顾客限一次。",
+    );
+  });
+
+  it("says selected when the pair leaves bowls out, and cents when it has them", () => {
+    const selected = {
+      ...christmas,
+      priced: [{ ...christmas.priced[0]!, selected: true, priceInCents: 1250 }],
+    };
+    expect(mod.appOfferCopy(selected, "en").terms).toContain(
+      "two selected sago bowls for $12.50.",
+    );
+    expect(mod.appOfferCopy(selected, "zh").terms).toContain(
+      "指定西米露任选两份只需 $12.50。",
+    );
+  });
+
+  // With no free bowl running, the priced pair is the headline.
+  it("leads with the price when nothing is free", () => {
+    const sagoOnly = { ...christmas, series: [] };
+    expect(mod.appOfferCopy(sagoOnly, "en")).toMatchObject({
+      title: "Two sago bowls for $12",
+      terms: "Two sago bowls for $12 in the Eversweet app. Once per customer.",
+    });
+    expect(mod.appOfferCopy(sagoOnly, "zh")).toMatchObject({
+      title: "西米露两份 $12",
+      terms: "在 Eversweet 应用下单，西米露任选两份只需 $12。每位顾客限一次。",
+    });
   });
 });
 
